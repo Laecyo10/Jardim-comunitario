@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jardim Comunitário Virtual do Piauí - Salvo Localmente</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.Default.css"/>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster/dist/leaflet.markercluster.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif;}
+body{background:#e6f2e6;color:#2e7d32;}
+header{background:#004d00;color:white;text-align:center;padding:2rem 1rem;}
+header h1{font-size:2rem;} header p{font-size:1rem;}
+.container{max-width:1200px;margin:auto;padding:2rem 1rem;}
+.flex{display:flex;flex-wrap:wrap;gap:2rem;}
+.card{background:white;border-radius:10px;padding:1rem;box-shadow:0 4px 12px rgba(0,0,0,0.08);flex:1;min-width:280px;transition:transform 0.3s,box-shadow 0.3s;}
+.card:hover{transform:translateY(-5px);box-shadow:0 6px 18px rgba(0,0,0,0.15);}
+.card h2{margin-bottom:.75rem;color:#2e7d32;}
+#map{height:450px;border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.1);margin-top:1rem;width:100%;}
+canvas{margin-top:1rem;border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,0.08);width:100%;background:white;}
+ul{margin-left:1.2rem;}
+button.medalha{margin-top:.5rem;padding:.3rem .6rem;border:none;border-radius:5px;color:white;background:#004d00;cursor:default;}
+@media (max-width:768px){.flex{flex-direction:column;}}
+@media (max-width:480px){#map{height:350px;} canvas{height:300px;}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Jardim Comunitário Virtual do Piauí</h1>
+  <p>Plante árvores, ganhe medalhas e suas configurações ficam salvas!</p>
+</header>
+
+<div class="container card" style="padding:0;">
+  <h2 style="padding:1rem;">Mapa do Piauí (Clique para plantar uma árvore)</h2>
+  <div id="map"></div>
+</div>
+
+<div class="container flex">
+  <div class="card">
+    <h2>Árvores Plantadas</h2>
+    <canvas id="treeChart"></canvas>
+  </div>
+  <div class="card">
+    <h2>Ranking de Usuários</h2>
+    <ul id="ranking">
+      <li>Nenhum plantio ainda</li>
+    </ul>
+  </div>
+</div>
+
+<div class="container card">
+  <h2>Dicas de Espécies Nativas</h2>
+  <ul>
+    <li><strong>Buriti:</strong> Importante para fauna e água.</li>
+    <li><strong>Jatobá:</strong> Fruta nutritiva e resistente.</li>
+    <li><strong>Copaíba:</strong> Óleos medicinais e preservação do solo.</li>
+  </ul>
+</div>
+
+<script>
+const map = L.map('map').setView([-7.5,-42.8],6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+const markers = L.markerClusterGroup();
+map.addLayer(markers);
+
+let plantings = [];
+let users = {};
+
+// Função para salvar dados no LocalStorage
+function saveData(){
+  localStorage.setItem('plantings',JSON.stringify(plantings));
+  localStorage.setItem('users',JSON.stringify(users));
+}
+
+// Função para carregar dados do LocalStorage
+function loadData(){
+  const storedPlantings = localStorage.getItem('plantings');
+  const storedUsers = localStorage.getItem('users');
+  if(storedPlantings) plantings = JSON.parse(storedPlantings);
+  if(storedUsers) users = JSON.parse(storedUsers);
+  plantings.forEach(p=>{
+    const marker = L.circleMarker([p.lat,p.lng],{color:p.tipoCor,radius:8});
+    marker.bindPopup(()=>{
+      const div = L.DomUtil.create('div');
+      div.innerHTML = `<strong>${p.tipo}</strong> plantada por <strong>${p.user}</strong><br>${p.descricao}<br>Data: ${p.data}<br>`;
+      const img = L.DomUtil.create('img','',div);
+      img.src='https://via.placeholder.com/100?text='+p.tipo;
+      img.style.display='block'; img.style.marginTop='5px';
+      const btn = L.DomUtil.create('button','',div);
+      btn.innerText='Remover'; btn.style.marginTop='5px';
+      L.DomEvent.on(btn,'click',()=>{
+        markers.removeLayer(marker);
+        plantings = plantings.filter(x=>x!==p);
+        users[p.user]--;
+        if(users[p.user]<=0) delete users[p.user];
+        saveData();
+        updateChart();
+        updateRanking();
+      });
+      return div;
+    });
+    markers.addLayer(marker);
+  });
+  updateChart();
+  updateRanking();
+}
+
+// Adicionar árvore nova
+function addTree(latlng,tipo,descricao,user="Anônimo"){
+  const date = new Date().toLocaleDateString();
+  const colors = {Frutífera:'orange',Nativa:'green',Ornamental:'purple'};
+  const marker = L.circleMarker([latlng.lat,latlng.lng],{color:colors[tipo],radius:8});
+
+  marker.bindPopup(()=>{
+    const div = L.DomUtil.create('div');
+    div.innerHTML = `<strong>${tipo}</strong> plantada por <strong>${user}</strong><br>${descricao}<br>Data: ${date}<br>`;
+    const img = L.DomUtil.create('img','',div);
+    img.src='https://via.placeholder.com/100?text='+tipo;
+    img.style.display='block'; img.style.marginTop='5px';
+    const btn = L.DomUtil.create('button','',div);
+    btn.innerText='Remover'; btn.style.marginTop='5px';
+    L.DomEvent.on(btn,'click',()=>{
+      markers.removeLayer(marker);
+      plantings = plantings.filter(p=>!(p.lat===latlng.lat && p.lng===latlng.lng && p.user===user));
+      users[user]--;
+      if(users[user]<=0) delete users[user];
+      saveData();
+      updateChart();
+      updateRanking();
+    });
+    return div;
+  });
+
+  markers.addLayer(marker);
+  plantings.push({lat:latlng.lat,lng:latlng.lng,tipo,tipoCor:colors[tipo],descricao,user,data:date});
+  users[user] = (users[user]||0)+1;
+  saveData();
+  updateChart();
+  updateRanking();
+}
+
+// Clique no mapa
+map.on('click',e=>{
+  const user = prompt("Digite seu nome:");
+  const tipo = prompt("Tipo de árvore: Frutífera / Nativa / Ornamental");
+  const descricao = prompt("Digite uma descrição ou dica ambiental:");
+  if(tipo && descricao){
+    addTree(e.latlng,tipo,descricao,user||"Anônimo");
+  }
+});
+
+// Gráfico
+const ctx = document.getElementById('treeChart').getContext('2d');
+const treeChart = new Chart(ctx,{
+  type:'bar',
+  data:{labels:['Frutífera','Nativa','Ornamental'],datasets:[{label:'Árvores plantadas',data:[0,0,0],backgroundColor:['orange','green','purple']}]},
+  options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}
+});
+
+function updateChart(){
+  const counts = {Frutífera:0,Nativa:0,Ornamental:0};
+  plantings.forEach(p=>{if(counts[p.tipo]!==undefined) counts[p.tipo]++;});
+  treeChart.data.datasets[0].data=[counts['Frutífera'],counts['Nativa'],counts['Ornamental']];
+  treeChart.update();
+}
+
+function updateRanking(){
+  const rankingEl = document.getElementById('ranking');
+  const sorted = Object.entries(users).sort((a,b)=>b[1]-a[1]);
+  rankingEl.innerHTML = '';
+  sorted.forEach(([name,count])=>{
+    const li = document.createElement('li');
+    li.innerHTML = `${name} plantou ${count} árvore(s) <button class="medalha">${count>=5?'🥇':count>=3?'🥈':'🥉'}</button>`;
+    rankingEl.appendChild(li);
+  });
+  if(sorted.length===0){rankingEl.innerHTML='<li>Nenhum plantio ainda</li>';}
+}
+
+// Carrega dados salvos ao iniciar
+loadData();
+</script>
+
+</body>
+</html>
